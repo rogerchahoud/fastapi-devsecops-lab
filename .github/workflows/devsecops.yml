@@ -1,0 +1,193 @@
+name: DevSecOps Security Gate
+
+on:
+  push:
+    branches: [main, vulnerable]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  quality-and-tests:
+    name: Lint, Typecheck & Security Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip && pip install -r requirements-dev.txt
+
+      - name: Ruff lint
+        run: ruff check .
+
+      - name: Mypy static typing
+        run: mypy app
+
+      - name: Pytest functional & security suite
+        run: pytest -v
+
+  sast-semgrep:
+    name: SAST (Semgrep + Bandit)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install SAST tools
+        run: pip install semgrep bandit
+
+      - name: Run Semgrep SAST (SARIF)
+        id: semgrep
+        continue-on-error: true
+        run: |
+          semgrep scan \
+            --config p/python \
+            --config p/owasp-top-ten \
+            --config p/security-audit \
+            --sarif \
+            --output semgrep.sarif \
+            --error \
+            app
+
+      - name: Upload Semgrep SARIF to GitHub Security tab
+        if: always() && hashFiles('semgrep.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: semgrep.sarif
+          category: semgrep-sast
+
+      - name: Run Bandit SAST
+        id: bandit
+        continue-on-error: true
+        run: bandit -r app -ll
+
+      - name: Enforce SAST Security Gate
+        if: steps.semgrep.outcome == 'failure' || steps.bandit.outcome == 'failure'
+        run: |
+          echo "SAST Security Gate failed (Semgrep=${{ steps.semgrep.outcome }}, Bandit=${{ steps.bandit.outcome }})"
+          exit 1
+
+  secrets-gitleaks:
+    name: Secret Detection (Gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Gitleaks CLI
+        env:
+          GITLEAKS_VERSION: "8.24.2"
+        run: |
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" -o /tmp/gitleaks.tar.gz
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+          sudo mv /tmp/gitleaks /usr/local/bin/gitleaks
+          gitleaks version
+
+      - name: Scan working tree for secrets
+        run: gitleaks detect --source . --config .gitleaks.toml --no-git --verbose --redact
+
+  sca-and-sbom:
+    name: SCA & SBOM (pip-audit + CycloneDX)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install pip-audit
+        run: pip install pip-audit
+
+      - name: Generate CycloneDX SBOM
+        run: pip-audit -r requirements.txt --format cyclonedx-json --output sbom-cyclonedx.json || true
+
+      - name: Upload CycloneDX SBOM artifact
+        if: always() && hashFiles('sbom-cyclonedx.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom-cyclonedx
+          path: sbom-cyclonedx.json
+
+      - name: Enforce SCA Security Gate
+        run: pip-audit -r requirements.txt --strict
+
+  dast-owasp-zap:
+    name: DAST (OWASP ZAP Baseline)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install runtime dependencies
+        run: pip install -r requirements.txt
+
+      - name: Start SecDesk API locally
+        run: |
+          nohup uvicorn app.main:app --host 127.0.0.1 --port 8000 > /tmp/uvicorn.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8000/health > /dev/null; then
+              echo "API is ready."
+              exit 0
+            fi
+            sleep 1
+          done
+          cat /tmp/uvicorn.log
+          exit 1
+
+      - name: Run OWASP ZAP Baseline scan
+        id: zap
+        continue-on-error: true
+        run: |
+          docker run --rm --network host \
+            -v "${{ github.workspace }}:/zap/wrk:rw" \
+            ghcr.io/zaproxy/zaproxy:stable \
+            zap-baseline.py \
+            -t http://127.0.0.1:8000/openapi.json \
+            -c .zap/rules.tsv \
+            -r zap-report.html \
+            -w zap-report.md \
+            -I
+
+      - name: Upload ZAP report artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: owasp-zap-reports
+          path: |
+            zap-report.html
+            zap-report.md
+
+      - name: Check ZAP scan outcome
+        if: steps.zap.outcome == 'failure'
+        run: |
+          echo "OWASP ZAP detected findings failing the configured rule threshold."
+          exit 1

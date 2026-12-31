@@ -1,0 +1,10 @@
+title = "SecDesk DevSecOps Lab Gitleaks Config"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "secdesk-hardcoded-api-key"
+description = "Synthetic SecDesk Live API Key (DevSecOps lab demo secret)"
+regex = '''secdesk_live_[A-Za-z0-9]{24}'''
+tags = ["secret", "secdesk", "demo"]
