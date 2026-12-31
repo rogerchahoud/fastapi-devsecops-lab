@@ -96,3 +96,9 @@ python pocs/exploit_demo.py
 | `alice` | `user` | `alice-lab-demo-2027!` | `SECDESK_DEMO_ALICE` |
 | `bob` | `user` | `bob-lab-demo-2027!` | `SECDESK_DEMO_BOB` |
 | `admin` | `admin` | `admin-lab-demo-2027!` | `SECDESK_DEMO_ADMIN` |
+
+---
+
+## Related Portfolio Repository
+
+- **[`appsec-labs`](https://github.com/rogerchahoud/appsec-labs)** — Authorized Web AppSec & Offensive Security lab reports (PortSwigger Web Security Academy) written in consulting format with CWE, OWASP, CVSS v3.1, evidence, impact, and secure code remediation.
