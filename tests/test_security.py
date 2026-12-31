@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 
 from app.security import validate_webhook_url
 
-BOB_SECRET_MARKER = "INTERNAL-BOB-SECRET-TICKET-9941"
+BOB_TICKET_MARKER = "CONFIDENTIAL-BOB-TICKET-02"
 INTERNAL_METADATA_MARKER = "internal-sim-metadata-value"
 
 
@@ -42,7 +42,7 @@ def test_sqli_blocked_on_ticket_search(
         headers=alice_headers,
     )
     assert response.status_code == 200
-    assert BOB_SECRET_MARKER not in response.text
+    assert BOB_TICKET_MARKER not in response.text
     for item in response.json()["items"]:
         assert item["owner_username"] == "alice"
 
@@ -53,14 +53,14 @@ def test_idor_bola_blocked_on_ticket_detail(
 ) -> None:
     response = client.get("/tickets/2", headers=alice_headers)
     assert response.status_code == 403
-    assert BOB_SECRET_MARKER not in response.text
+    assert BOB_TICKET_MARKER not in response.text
 
 
 def test_forged_jwt_alg_none_and_wrong_secret_rejected(client: TestClient) -> None:
     alg_none = _forged_alg_none_token()
     resp_none = client.get("/tickets/2", headers={"Authorization": f"Bearer {alg_none}"})
     assert resp_none.status_code == 401
-    assert BOB_SECRET_MARKER not in resp_none.text
+    assert BOB_TICKET_MARKER not in resp_none.text
 
     wrong_key_token = jwt.encode(
         {"sub": "admin", "role": "admin", "exp": 4102444800},
@@ -69,7 +69,7 @@ def test_forged_jwt_alg_none_and_wrong_secret_rejected(client: TestClient) -> No
     )
     resp_wrong = client.get("/tickets/2", headers={"Authorization": f"Bearer {wrong_key_token}"})
     assert resp_wrong.status_code == 401
-    assert BOB_SECRET_MARKER not in resp_wrong.text
+    assert BOB_TICKET_MARKER not in resp_wrong.text
 
 
 @pytest.mark.parametrize(

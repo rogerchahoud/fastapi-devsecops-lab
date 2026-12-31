@@ -115,7 +115,7 @@ def init_db() -> None:
                 (
                     "bob",
                     "Confidential: Finance DB rotation",
-                    "INTERNAL-BOB-SECRET-TICKET-9941",
+                    "CONFIDENTIAL-BOB-TICKET-02",
                     1,
                 ),
                 ("alice", "Laptop keyboard replacement", "Spacebar sticking intermittently", 0),
