@@ -1,5 +1,8 @@
 # SecDesk API — FastAPI DevSecOps & AppSec Lab
 
+[![DevSecOps Security Gate](https://github.com/rogerchahoud/fastapi-devsecops-lab/actions/workflows/devsecops.yml/badge.svg?branch=main)](https://github.com/rogerchahoud/fastapi-devsecops-lab/actions/workflows/devsecops.yml)
+[![Live Security Gate Demo — PR #1](https://img.shields.io/badge/Live_Demo-PR_%231_(Blocked_by_Security_Gate)-d73a4a?logo=github)](https://github.com/rogerchahoud/fastapi-devsecops-lab/pull/1)
+
 An original, portfolio-ready **Application Security & DevSecOps** laboratory built with **Python (FastAPI + SQLite + JWT)** demonstrating real-world vulnerability exploitation, secure remediation, and automated CI/CD **Security Gates**.
 
 - **`main` branch (default):** hardened reference implementation — all tests and DevSecOps checks pass.

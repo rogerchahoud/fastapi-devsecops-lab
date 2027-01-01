@@ -9,6 +9,7 @@ __pycache__/
 sbom-*.json
 semgrep.sarif
 zap-report.*
+zap.yaml
 .env
 .env.*
 !.env.example
