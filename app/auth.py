@@ -1,4 +1,4 @@
-"""JWT issuance and strict verification helpers."""
+"""JWT issuance and verification (INTENTIONALLY VULNERABLE DEMO BRANCH)."""
 
 from __future__ import annotations
 
@@ -28,34 +28,28 @@ def create_access_token(username: str, role: str) -> str:
 
 
 def verify_token(token: str) -> dict[str, Any]:
-    """Validate JWT signature, algorithm allowlist, and required claims."""
+    """INTENTIONALLY VULNERABLE — DevSecOps Lab demo only (CWE-347).
+
+    Signature verification is disabled, allowing unsigned `alg: none` token forgery.
+    """
     try:
         decoded: dict[str, Any] = jwt.decode(
             token,
-            config.JWT_SECRET_KEY,
-            algorithms=[config.JWT_ALGORITHM],
-            options={"require": ["exp", "sub", "role"]},
+            options={"verify_signature": False},
         )
     except jwt.PyJWTError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired authentication token",
+            detail="Invalid authentication token",
             headers={"WWW-Authenticate": "Bearer"},
         ) from exc
-
-    if not isinstance(decoded.get("sub"), str) or not isinstance(decoded.get("role"), str):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid token claims",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
     return decoded
 
 
 def get_current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
 ) -> dict[str, Any]:
-    """FastAPI dependency returning validated claims for the authenticated caller."""
+    """FastAPI dependency returning claims for the caller."""
     if credentials is None or credentials.scheme.lower() != "bearer":
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

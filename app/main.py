@@ -1,4 +1,4 @@
-"""SecDesk API — hardened FastAPI reference implementation."""
+"""SecDesk API — INTENTIONALLY VULNERABLE demo branch for DevSecOps Security Gate PR."""
 
 from __future__ import annotations
 
@@ -12,7 +12,6 @@ from pydantic import BaseModel, Field
 
 from app.auth import create_access_token, get_current_user
 from app.database import get_connection, init_db, verify_password
-from app.security import SecurityHeadersMiddleware, validate_webhook_url
 
 
 class LoginRequest(BaseModel):
@@ -35,13 +34,13 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     yield
 
 
+# INTENTIONALLY VULNERABLE — SecurityHeadersMiddleware removed (CWE-693)
 app = FastAPI(
-    title="SecDesk API",
-    description="Hardened Helpdesk & Webhook API for DevSecOps portfolio demonstration.",
-    version="1.0.0",
+    title="SecDesk API (Vulnerable Demo)",
+    description="Intentionally vulnerable branch for DevSecOps Security Gate demonstration.",
+    version="0.9.0-vulnerable",
     lifespan=lifespan,
 )
-app.add_middleware(SecurityHeadersMiddleware)
 
 
 @app.get("/health")
@@ -50,9 +49,18 @@ def health_check() -> dict[str, str]:
     return {"status": "ok"}
 
 
+@app.get("/internal/metadata")
+def internal_metadata() -> dict[str, str]:
+    """INTENTIONALLY VULNERABLE — simulated internal cloud metadata service for SSRF PoC."""
+    return {
+        "instance_id": "i-secdesk-lab-01",
+        "internal_token": "internal-sim-metadata-value",
+    }
+
+
 @app.post("/auth/login")
 def login(payload: LoginRequest) -> dict[str, str]:
-    """Authenticate a user and issue a signed HS256 JWT."""
+    """Authenticate a user and issue a JWT."""
     with get_connection() as conn:
         user = conn.execute(
             "SELECT username, password_salt, password_hash, role FROM users WHERE username = ?",
@@ -78,32 +86,16 @@ def search_tickets(
     q: str = Query(default="", max_length=100),
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, list[dict[str, Any]]]:
-    """Search tickets using parameterized SQL scoped to the authenticated caller."""
-    pattern = f"%{q}%"
+    """INTENTIONALLY VULNERABLE — DevSecOps Lab demo only (CWE-89 SQL Injection)."""
     username = str(current_user["sub"])
-    role = str(current_user["role"])
-
+    # Unsafe string concatenation allows `' OR 1=1 --` to bypass tenant scoping.
+    sql = (
+        "SELECT id, owner_username, title, description, is_private "
+        f"FROM tickets WHERE owner_username = '{username}' "
+        f"AND title LIKE '%{q}%' ORDER BY id"
+    )
     with get_connection() as conn:
-        if role == "admin":
-            rows = conn.execute(
-                """
-                SELECT id, owner_username, title, description, is_private
-                FROM tickets
-                WHERE title LIKE ? OR description LIKE ?
-                ORDER BY id
-                """,
-                (pattern, pattern),
-            ).fetchall()
-        else:
-            rows = conn.execute(
-                """
-                SELECT id, owner_username, title, description, is_private
-                FROM tickets
-                WHERE owner_username = ? AND (title LIKE ? OR description LIKE ?)
-                ORDER BY id
-                """,
-                (username, pattern, pattern),
-            ).fetchall()
+        rows = conn.execute(sql).fetchall()
 
     return {"items": [dict(row) for row in rows]}
 
@@ -111,9 +103,9 @@ def search_tickets(
 @app.get("/tickets/{ticket_id}")
 def get_ticket(
     ticket_id: int,
-    current_user: dict[str, Any] = Depends(get_current_user),
+    _current_user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """Fetch a single ticket while enforcing strict object-level ownership (BOLA defense)."""
+    """INTENTIONALLY VULNERABLE — DevSecOps Lab demo only (CWE-639 IDOR/BOLA)."""
     with get_connection() as conn:
         row = conn.execute(
             """
@@ -127,15 +119,7 @@ def get_ticket(
     if row is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ticket not found")
 
-    owner = str(row["owner_username"])
-    caller = str(current_user["sub"])
-    role = str(current_user["role"])
-    if owner != caller and role != "admin":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="You are not authorized to access this ticket",
-        )
-
+    # Ownership check intentionally omitted!
     return dict(row)
 
 
@@ -144,18 +128,9 @@ def preview_webhook(
     payload: WebhookPreviewRequest,
     _current_user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """Fetch metadata from an allowlisted HTTPS webhook endpoint without following redirects."""
+    """INTENTIONALLY VULNERABLE — DevSecOps Lab demo only (CWE-918 SSRF)."""
     try:
-        safe_url = validate_webhook_url(payload.url)
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(exc),
-        ) from exc
-
-    try:
-        with httpx.Client(timeout=3.0, follow_redirects=False) as client:
-            upstream = client.get(safe_url)
+        upstream = httpx.get(payload.url, timeout=3.0, follow_redirects=True)
     except httpx.HTTPError as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
@@ -163,7 +138,8 @@ def preview_webhook(
         ) from exc
 
     return {
-        "url": safe_url,
+        "url": payload.url,
         "status_code": upstream.status_code,
         "content_length": len(upstream.content),
+        "body_preview": upstream.text[:500],
     }
